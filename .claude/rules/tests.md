@@ -10,7 +10,7 @@ paths:
 
 - **ORG-228** Unit tests (JUnit 5 + Mockito + AssertJ) in `src/test/java/.../unit/`, mirroring the main packages: one test class per production class, never grouping several classes in one test.
 - **ORG-229** Test names `method_scenario_expectedResult`.
-- **ORG-230** External gateways (`infrastructure/gateways`) are unit-tested against `StubHttpServer`, a local HTTP server in the test package that records what it receives.
+- **ORG-230** External HTTP gateways (`infrastructure/gateways`) are unit-tested against `StubHttpServer`, a local HTTP server in the test package that records what it receives.
 - **ORG-231** Unit tests may keep constants, `@BeforeEach` setup and private helpers.
 
 ## Integration tests
@@ -37,7 +37,7 @@ paths:
 
 ## Shared helpers
 
-- **ORG-251** Shared test helpers (`SetupTools`, `CnpjGenerator`, `MockTools`) live in `src/test/java/.../common/` and are the only reusable test code, plus the expectation templates in `src/test/resources/expectations/`.
+- **ORG-251** Shared test helpers (`SetupTools`, `CnpjGenerator`, `MockTools`, `KafkaTools`) live in `src/test/java/.../common/` and are the only reusable test code, plus the expectation templates in `src/test/resources/expectations/`.
 - **ORG-252** The no-constants rule applies to them too, except for URLs and paths in `SetupTools`; stateless tools (`JsonMapper`) are fine as fields.
 - **ORG-253** `SetupTools` only creates prerequisites for other scopes (e.g. creating an organization to test the GET route); it does not hold payload builders.
 - **ORG-254** A `SetupTools` method is named after the action of the route it calls, never after the state it leaves behind, and a variant of the same route keeps that name plus the outcome: `approveOrganization` and `approveOrganizationWithError` both call the PATCH with `APPROVED`.

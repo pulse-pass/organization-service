@@ -50,6 +50,8 @@ public final class SetupTools {
         MockTools.clearMocker();
         MockTools.addExpectation("onboarding-service/get-persons", Map.of("person_key", legalPersonKey));
         MockTools.addExpectation("asaas/post-accounts");
+        MockTools.addExpectation(
+                "onboarding-service/get-legal_persons_collaborators", Map.of("legal_person_key", legalPersonKey));
 
         Response response = given()
                     .header("internal-token", internalToken)

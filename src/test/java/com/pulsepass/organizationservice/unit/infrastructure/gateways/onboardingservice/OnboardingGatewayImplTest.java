@@ -5,10 +5,13 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.pulsepass.organizationservice.domain.exceptions.AccessRevocationException;
+import com.pulsepass.organizationservice.domain.exceptions.OwnerRetrievalException;
 import com.pulsepass.organizationservice.domain.exceptions.PersonRetrievalException;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.DeleteLegalPersonCollaboratorsInputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.GetPersonInputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.LegalPersonAddressDTO;
+import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.LegalPersonCollaboratorDTO;
+import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.ListLegalPersonCollaboratorsInputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.PersonPhoneNumberDTO;
 import com.pulsepass.organizationservice.infrastructure.gateways.onboardingservice.OnboardingGatewayImpl;
 import com.pulsepass.organizationservice.unit.infrastructure.gateways.StubHttpServer;
@@ -56,6 +59,29 @@ class OnboardingGatewayImplTest {
                 }
               },
               "natural_person": null
+            }
+            """;
+
+    private static final ListLegalPersonCollaboratorsInputDTO LIST_INPUT =
+            new ListLegalPersonCollaboratorsInputDTO(PERSON_KEY, "OWNER", 1);
+    private static final String LIST_BODY = """
+            {
+              "data": [
+                {
+                  "legal_person_collaborator_key": "c1b2a3d4-0000-4000-8000-000000000001",
+                  "collaborator_role": "OWNER",
+                  "legal_person_collaborator_status": "ACTIVE",
+                  "natural_person": {
+                    "email": "maria@exemplo.com.br",
+                    "person": {
+                      "person_key": "9a8b7c6d-0000-4000-8000-000000000002",
+                      "document_number": "12345678909",
+                      "name": "Maria Silva"
+                    }
+                  }
+                }
+              ],
+              "pagination": {"page": 1, "page_size": 1, "total_pages": 1, "total_items": 1}
             }
             """;
 
@@ -159,6 +185,61 @@ class OnboardingGatewayImplTest {
 
         assertThatThrownBy(() -> gateway.getPerson(INPUT))
                 .isInstanceOf(PersonRetrievalException.class);
+    }
+
+    @Test
+    void listLegalPersonCollaborators_ok_returnsOwnerData() {
+        server.on("GET", COLLABORATORS_PATH, Response.of(200, LIST_BODY));
+
+        var output = gateway.listLegalPersonCollaborators(LIST_INPUT);
+
+        assertThat(output.legalPersonCollaborators()).containsExactly(new LegalPersonCollaboratorDTO(
+                "9a8b7c6d-0000-4000-8000-000000000002", "Maria Silva", "maria@exemplo.com.br"));
+    }
+
+    @Test
+    void listLegalPersonCollaborators_ok_sendsGetWithInternalToken() {
+        server.on("GET", COLLABORATORS_PATH, Response.of(200, LIST_BODY));
+
+        gateway.listLegalPersonCollaborators(LIST_INPUT);
+
+        assertThat(server.received()).hasSize(1);
+        var request = server.received().get(0);
+        assertThat(request.method()).isEqualTo("GET");
+        assertThat(request.path()).isEqualTo(COLLABORATORS_PATH);
+        assertThat(request.headers().get("internal-token")).isEqualTo(TOKEN);
+    }
+
+    @Test
+    void listLegalPersonCollaborators_serverError_throwsOwnerRetrievalException() {
+        server.on("GET", COLLABORATORS_PATH, Response.of(500, "{\"code\":\"GEN00500\"}"));
+
+        assertThatThrownBy(() -> gateway.listLegalPersonCollaborators(LIST_INPUT))
+                .isInstanceOf(OwnerRetrievalException.class);
+    }
+
+    @Test
+    void listLegalPersonCollaborators_statusNoContent_throwsOwnerRetrievalException() {
+        server.on("GET", COLLABORATORS_PATH, Response.empty(204));
+
+        assertThatThrownBy(() -> gateway.listLegalPersonCollaborators(LIST_INPUT))
+                .isInstanceOf(OwnerRetrievalException.class);
+    }
+
+    @Test
+    void listLegalPersonCollaborators_okWithEmptyBody_throwsOwnerRetrievalException() {
+        server.on("GET", COLLABORATORS_PATH, Response.empty(200));
+
+        assertThatThrownBy(() -> gateway.listLegalPersonCollaborators(LIST_INPUT))
+                .isInstanceOf(OwnerRetrievalException.class);
+    }
+
+    @Test
+    void listLegalPersonCollaborators_serverDown_throwsOwnerRetrievalException() {
+        server.close();
+
+        assertThatThrownBy(() -> gateway.listLegalPersonCollaborators(LIST_INPUT))
+                .isInstanceOf(OwnerRetrievalException.class);
     }
 
     @Test

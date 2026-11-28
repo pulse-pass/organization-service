@@ -4,9 +4,11 @@ import com.pulsepass.organizationservice.domain.exceptions.AccessRevocationExcep
 import com.pulsepass.organizationservice.domain.exceptions.DomainException;
 import com.pulsepass.organizationservice.domain.exceptions.InvalidOrganizationRejectionReasonException;
 import com.pulsepass.organizationservice.domain.exceptions.MissingSelectedAgentKeyException;
+import com.pulsepass.organizationservice.domain.exceptions.NotificationEventPublicationException;
 import com.pulsepass.organizationservice.domain.exceptions.OrganizationAlreadyExistsException;
 import com.pulsepass.organizationservice.domain.exceptions.OrganizationNotFoundException;
 import com.pulsepass.organizationservice.domain.exceptions.OrganizationStatusNotAllowedException;
+import com.pulsepass.organizationservice.domain.exceptions.OwnerRetrievalException;
 import com.pulsepass.organizationservice.domain.exceptions.PaymentAccountCreationException;
 import com.pulsepass.organizationservice.domain.exceptions.PersonRetrievalException;
 import com.pulsepass.organizationservice.domain.exceptions.UnauthorizedInternalRequestException;
@@ -43,6 +45,8 @@ public class GlobalExceptionHandler {
             Map.entry(PaymentAccountCreationException.class, HttpStatus.UNPROCESSABLE_CONTENT),
             Map.entry(PersonRetrievalException.class, HttpStatus.UNPROCESSABLE_CONTENT),
             Map.entry(AccessRevocationException.class, HttpStatus.UNPROCESSABLE_CONTENT),
+            Map.entry(OwnerRetrievalException.class, HttpStatus.UNPROCESSABLE_CONTENT),
+            Map.entry(NotificationEventPublicationException.class, HttpStatus.UNPROCESSABLE_CONTENT),
             Map.entry(UnauthorizedInternalRequestException.class, HttpStatus.UNAUTHORIZED),
             Map.entry(MissingSelectedAgentKeyException.class, HttpStatus.UNAUTHORIZED)
     );

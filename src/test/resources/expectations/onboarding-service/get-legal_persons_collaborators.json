@@ -1,0 +1,39 @@
+{
+  "httpRequest": {
+    "method": "GET",
+    "path": "/onboarding/internal/legal_persons/{legal_person_key}/collaborators",
+    "queryStringParameters": {
+      "collaborator_role": ["OWNER"],
+      "page_size": ["1"]
+    }
+  },
+  "httpResponse": {
+    "statusCode": 200,
+    "headers": {
+      "Content-Type": ["application/json"]
+    },
+    "body": {
+      "data": [
+        {
+          "legal_person_collaborator_key": "c1b2a3d4-0000-4000-8000-000000000001",
+          "collaborator_role": "OWNER",
+          "legal_person_collaborator_status": "ACTIVE",
+          "natural_person": {
+            "email": "maria.silva@exemplo.com.br",
+            "person": {
+              "person_key": "9a8b7c6d-0000-4000-8000-000000000002",
+              "document_number": "12345678909",
+              "name": "Maria Silva"
+            }
+          }
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "page_size": 1,
+        "total_pages": 1,
+        "total_items": 1
+      }
+    }
+  }
+}

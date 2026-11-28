@@ -4,6 +4,7 @@ import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.pulsepass.organizationservice.common.CnpjGenerator;
+import com.pulsepass.organizationservice.common.KafkaTools;
 import com.pulsepass.organizationservice.common.MockTools;
 import com.pulsepass.organizationservice.common.SetupTools;
 import io.restassured.http.ContentType;
@@ -720,6 +721,181 @@ class TestPatchUpdateInternalOrganization extends BaseIntegrationTest {
     }
 
     @Test
+    void updateOrganization_approvePending_publishesApprovedNotificationWithOwnerData() {
+        String legalPersonKey = UUID.randomUUID().toString();
+        String ownerPersonKey = UUID.randomUUID().toString();
+        String organizationKey = SetupTools
+                .createOrganization(
+                        internalToken, legalPersonKey, CnpjGenerator.generateCnpj(), "Producoes Exemplo Ltda")
+                .getString("organization_key");
+        MockTools.clearMocker();
+        MockTools.addExpectation("onboarding-service/get-persons", Map.of("person_key", legalPersonKey));
+        MockTools.addExpectation("asaas/post-accounts");
+        MockTools.addExpectation(
+                "onboarding-service/get-legal_persons_collaborators",
+                Map.of("legal_person_key", legalPersonKey),
+                Map.of("payload", Map.of("data", List.of(Map.of(
+                        "natural_person", Map.of(
+                                "email", "joana.souza@exemplo.com.br",
+                                "person", Map.of("person_key", ownerPersonKey, "name", "Joana Souza")))))));
+
+        Response response = given()
+                    .header(INTERNAL_TOKEN_HEADER, internalToken)
+                    .contentType(ContentType.JSON)
+                    .body(Map.of("organization_status", "APPROVED"))
+                .when()
+                    .patch(PATCH_ORGANIZATION, organizationKey)
+                .then()
+                    .extract().response();
+        var messages = KafkaTools.retrieveMessages("notification_event", "event_data.origin_key", organizationKey);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(messages).hasSize(1);
+        var message = messages.get(0);
+        assertThat(message.getString("event_type")).isEqualTo("NOTIFICATION_EVENT_CREATION");
+        assertThat(message.getString("event_key")).isEqualTo(message.getString("event_data.notification_event_key"));
+        assertThat(message.getString("event_data.notification_event_key")).isNotBlank();
+        assertThat(message.getString("event_data.notification_event_type")).isEqualTo("ORGANIZER_APPROVED");
+        assertThat(message.getString("event_data.person_key")).isEqualTo(ownerPersonKey);
+        assertThat(message.getString("event_data.origin")).isEqualTo("ORGANIZATION");
+        assertThat(message.getString("event_data.origin_key")).isEqualTo(organizationKey);
+        assertThat(message.getString("event_data.receiver_contact.name")).isEqualTo("Joana Souza");
+        assertThat(message.getString("event_data.receiver_contact.email")).isEqualTo("joana.souza@exemplo.com.br");
+        assertThat(message.getMap("event_data.email.variables")).isEqualTo(Map.of(
+                "recipient_name", "Joana Souza",
+                "legal_name", "Producoes Exemplo Ltda"));
+    }
+
+    @Test
+    void updateOrganization_rejectPendingWithReason_publishesRejectedNotificationWithReasonDescription() {
+        String legalPersonKey = UUID.randomUUID().toString();
+        String ownerPersonKey = UUID.randomUUID().toString();
+        String organizationKey = SetupTools
+                .createOrganization(
+                        internalToken, legalPersonKey, CnpjGenerator.generateCnpj(), "Eventos Aurora Ltda")
+                .getString("organization_key");
+        MockTools.clearMocker();
+        MockTools.addExpectation(
+                "onboarding-service/get-legal_persons_collaborators",
+                Map.of("legal_person_key", legalPersonKey),
+                Map.of("payload", Map.of("data", List.of(Map.of(
+                        "natural_person", Map.of(
+                                "email", "carlos.lima@exemplo.com.br",
+                                "person", Map.of("person_key", ownerPersonKey, "name", "Carlos Lima")))))));
+
+        Response response = given()
+                    .header(INTERNAL_TOKEN_HEADER, internalToken)
+                    .contentType(ContentType.JSON)
+                    .body(Map.of(
+                            "organization_status", "REJECTED",
+                            "organization_rejection_reason", "INACTIVE_DOCUMENT"))
+                .when()
+                    .patch(PATCH_ORGANIZATION, organizationKey)
+                .then()
+                    .extract().response();
+        var messages = KafkaTools.retrieveMessages("notification_event", "event_data.origin_key", organizationKey);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        String reasonDescription = response.jsonPath().getString("organization_rejection_reason_description");
+        assertThat(reasonDescription).isNotBlank();
+        assertThat(messages).hasSize(1);
+        var message = messages.get(0);
+        assertThat(message.getString("event_type")).isEqualTo("NOTIFICATION_EVENT_CREATION");
+        assertThat(message.getString("event_data.notification_event_type")).isEqualTo("ORGANIZER_REJECTED");
+        assertThat(message.getString("event_data.person_key")).isEqualTo(ownerPersonKey);
+        assertThat(message.getString("event_data.origin")).isEqualTo("ORGANIZATION");
+        assertThat(message.getString("event_data.origin_key")).isEqualTo(organizationKey);
+        assertThat(message.getString("event_data.receiver_contact.name")).isEqualTo("Carlos Lima");
+        assertThat(message.getString("event_data.receiver_contact.email")).isEqualTo("carlos.lima@exemplo.com.br");
+        assertThat(message.getMap("event_data.email.variables")).isEqualTo(Map.of(
+                "recipient_name", "Carlos Lima",
+                "legal_name", "Eventos Aurora Ltda",
+                "rejection_reason_description", reasonDescription));
+    }
+
+    @Test
+    void updateOrganization_ownerRetrievalFails_returnsOkWithNewStatusAndPublishesNothing() {
+        String prefix = "x" + UUID.randomUUID().toString().replace("-", "").substring(0, 11);
+        String legalPersonKey = UUID.randomUUID().toString();
+        String organizationKey = SetupTools
+                .createOrganization(internalToken, legalPersonKey, CnpjGenerator.generateCnpj(), prefix + " Ltda")
+                .getString("organization_key");
+        MockTools.clearMocker();
+        MockTools.addExpectation("onboarding-service/get-persons", Map.of("person_key", legalPersonKey));
+        MockTools.addExpectation("asaas/post-accounts");
+        MockTools.addExpectation(
+                "onboarding-service/get-legal_persons_collaborators_server_error",
+                Map.of("legal_person_key", legalPersonKey));
+
+        Response response = given()
+                    .header(INTERNAL_TOKEN_HEADER, internalToken)
+                    .contentType(ContentType.JSON)
+                    .body(Map.of("organization_status", "APPROVED"))
+                .when()
+                    .patch(PATCH_ORGANIZATION, organizationKey)
+                .then()
+                    .extract().response();
+        var messages = KafkaTools.retrieveMessages("notification_event", "event_data.origin_key", organizationKey);
+        Response listResponse = given()
+                    .header(INTERNAL_TOKEN_HEADER, internalToken)
+                    .queryParam("name", prefix)
+                .when()
+                    .get(GET_INTERNAL_ORGANIZATIONS)
+                .then()
+                    .extract().response();
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.jsonPath().getString("organization_status")).isEqualTo("APPROVED");
+        assertThat(messages).isEmpty();
+        assertThat(listResponse.jsonPath().getList("data")).hasSize(1);
+        assertThat(listResponse.jsonPath().getString("data[0].organization_status")).isEqualTo("APPROVED");
+    }
+
+    @Test
+    void updateOrganization_kafkaDown_returnsOkWithNewStatusAndPublishesNothing() {
+        String prefix = "x" + UUID.randomUUID().toString().replace("-", "").substring(0, 11);
+        String legalPersonKey = UUID.randomUUID().toString();
+        String organizationKey = SetupTools
+                .createOrganization(internalToken, legalPersonKey, CnpjGenerator.generateCnpj(), prefix + " Ltda")
+                .getString("organization_key");
+        MockTools.clearMocker();
+        MockTools.addExpectation("onboarding-service/get-persons", Map.of("person_key", legalPersonKey));
+        MockTools.addExpectation("asaas/post-accounts");
+        MockTools.addExpectation(
+                "onboarding-service/get-legal_persons_collaborators", Map.of("legal_person_key", legalPersonKey));
+
+        Response response;
+        try {
+            KafkaTools.stopBroker();
+            response = given()
+                        .header(INTERNAL_TOKEN_HEADER, internalToken)
+                        .contentType(ContentType.JSON)
+                        .body(Map.of("organization_status", "APPROVED"))
+                    .when()
+                        .patch(PATCH_ORGANIZATION, organizationKey)
+                    .then()
+                        .extract().response();
+        } finally {
+            KafkaTools.startBroker();
+        }
+        var messages = KafkaTools.retrieveMessages("notification_event", "event_data.origin_key", organizationKey);
+        Response listResponse = given()
+                    .header(INTERNAL_TOKEN_HEADER, internalToken)
+                    .queryParam("name", prefix)
+                .when()
+                    .get(GET_INTERNAL_ORGANIZATIONS)
+                .then()
+                    .extract().response();
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.time()).isLessThan(15000L);
+        assertThat(response.jsonPath().getString("organization_status")).isEqualTo("APPROVED");
+        assertThat(messages).isEmpty();
+        assertThat(listResponse.jsonPath().getList("data")).hasSize(1);
+        assertThat(listResponse.jsonPath().getString("data[0].organization_status")).isEqualTo("APPROVED");
+    }
+
+    @Test
     void updateOrganization_errorOrganization_returnsUnprocessableContent() {
         String legalPersonKey = UUID.randomUUID().toString();
         String organizationKey = SetupTools
@@ -739,9 +915,11 @@ class TestPatchUpdateInternalOrganization extends BaseIntegrationTest {
                     .patch(PATCH_ORGANIZATION, organizationKey)
                 .then()
                     .extract().response();
+        var messages = KafkaTools.retrieveMessages("notification_event", "event_data.origin_key", organizationKey);
 
         assertThat(response.statusCode()).isEqualTo(422);
         assertThat(response.jsonPath().getString("code")).isEqualTo("ORG00003");
         assertThat(MockTools.retrieveRequests("POST", "/v3/accounts")).isEmpty();
+        assertThat(messages).isEmpty();
     }
 }

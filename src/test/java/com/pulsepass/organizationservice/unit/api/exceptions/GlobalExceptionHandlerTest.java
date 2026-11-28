@@ -11,9 +11,11 @@ import com.pulsepass.organizationservice.domain.exceptions.AccessRevocationExcep
 import com.pulsepass.organizationservice.domain.exceptions.DomainException;
 import com.pulsepass.organizationservice.domain.exceptions.InvalidOrganizationRejectionReasonException;
 import com.pulsepass.organizationservice.domain.exceptions.MissingSelectedAgentKeyException;
+import com.pulsepass.organizationservice.domain.exceptions.NotificationEventPublicationException;
 import com.pulsepass.organizationservice.domain.exceptions.OrganizationAlreadyExistsException;
 import com.pulsepass.organizationservice.domain.exceptions.OrganizationNotFoundException;
 import com.pulsepass.organizationservice.domain.exceptions.OrganizationStatusNotAllowedException;
+import com.pulsepass.organizationservice.domain.exceptions.OwnerRetrievalException;
 import com.pulsepass.organizationservice.domain.exceptions.PaymentAccountCreationException;
 import com.pulsepass.organizationservice.domain.exceptions.PersonRetrievalException;
 import com.pulsepass.organizationservice.domain.exceptions.UnauthorizedInternalRequestException;
@@ -59,6 +61,9 @@ class GlobalExceptionHandlerTest {
         messages.addMessage("error.organization.payment_account_creation", Locale.ENGLISH, "payment account failure");
         messages.addMessage("error.organization.person_retrieval", Locale.ENGLISH, "person failure");
         messages.addMessage("error.organization.access_revocation", Locale.ENGLISH, "access revocation failure");
+        messages.addMessage("error.organization.owner_retrieval", Locale.ENGLISH, "owner failure");
+        messages.addMessage(
+                "error.organization.notification_event_publication", Locale.ENGLISH, "notification failure");
         messages.addMessage("error.unauthorized", Locale.ENGLISH, "unauthorized");
         messages.addMessage("error.not_found", Locale.ENGLISH, "not found");
         messages.addMessage("error.method_not_allowed", Locale.ENGLISH, "method not allowed");
@@ -137,6 +142,32 @@ class GlobalExceptionHandlerTest {
                 "Unprocessable Content",
                 "person failure",
                 "ORG00006",
+                List.of()
+        ));
+    }
+
+    @Test
+    void handleDomain_ownerRetrieval_returns422WithOrg00008() {
+        var response = handler.handleDomain(new OwnerRetrievalException());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(response.getBody()).isEqualTo(new ErrorResponse(
+                "Unprocessable Content",
+                "owner failure",
+                "ORG00008",
+                List.of()
+        ));
+    }
+
+    @Test
+    void handleDomain_notificationEventPublication_returns422WithOrg00009() {
+        var response = handler.handleDomain(new NotificationEventPublicationException());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
+        assertThat(response.getBody()).isEqualTo(new ErrorResponse(
+                "Unprocessable Content",
+                "notification failure",
+                "ORG00009",
                 List.of()
         ));
     }

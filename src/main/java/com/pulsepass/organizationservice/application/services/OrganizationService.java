@@ -16,10 +16,15 @@ import com.pulsepass.organizationservice.domain.exceptions.OrganizationNotFoundE
 import com.pulsepass.organizationservice.domain.exceptions.OrganizationStatusNotAllowedException;
 import com.pulsepass.organizationservice.domain.exceptions.PaymentAccountCreationException;
 import com.pulsepass.organizationservice.domain.exceptions.PersonRetrievalException;
+import com.pulsepass.organizationservice.domain.gateways.notification.NotificationGateway;
+import com.pulsepass.organizationservice.domain.gateways.notification.dtos.CreateNotificationEventInputDTO;
+import com.pulsepass.organizationservice.domain.gateways.notification.dtos.NotificationEventTypeEnum;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.OnboardingGateway;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.DeleteLegalPersonCollaboratorsInputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.GetPersonInputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.GetPersonOutputDTO;
+import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.LegalPersonCollaboratorDTO;
+import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.ListLegalPersonCollaboratorsInputDTO;
 import com.pulsepass.organizationservice.domain.gateways.paymentprovider.PaymentProviderGateway;
 import com.pulsepass.organizationservice.domain.gateways.paymentprovider.dtos.CreatePaymentAccountInputDTO;
 import com.pulsepass.organizationservice.domain.gateways.paymentprovider.dtos.CreatePaymentAccountOutputDTO;
@@ -27,6 +32,7 @@ import com.pulsepass.organizationservice.domain.repositories.OrganizationHistory
 import com.pulsepass.organizationservice.domain.repositories.OrganizationRejectionReasonRepository;
 import com.pulsepass.organizationservice.domain.repositories.OrganizationRepository;
 import com.pulsepass.organizationservice.domain.repositories.OrganizationStatusRepository;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -47,6 +53,7 @@ public class OrganizationService {
     private final OrganizationRejectionReasonRepository organizationRejectionReasonRepository;
     private final OnboardingGateway onboardingGateway;
     private final PaymentProviderGateway paymentProviderGateway;
+    private final NotificationGateway notificationGateway;
     private final SecretCipher secretCipher;
 
     public OrganizationService(
@@ -57,6 +64,7 @@ public class OrganizationService {
             OrganizationRejectionReasonRepository organizationRejectionReasonRepository,
             OnboardingGateway onboardingGateway,
             PaymentProviderGateway paymentProviderGateway,
+            NotificationGateway notificationGateway,
             SecretCipher secretCipher
     ) {
         this.unitOfWork = unitOfWork;
@@ -66,7 +74,62 @@ public class OrganizationService {
         this.organizationRejectionReasonRepository = organizationRejectionReasonRepository;
         this.onboardingGateway = onboardingGateway;
         this.paymentProviderGateway = paymentProviderGateway;
+        this.notificationGateway = notificationGateway;
         this.secretCipher = secretCipher;
+    }
+
+    private void notifyOwner(
+            Organization organization,
+            NotificationEventTypeEnum eventType,
+            OrganizationRejectionReason rejectionReason) {
+        logger.info(
+                "OrganizationService.notifyOwner - Notifying the owner {}",
+                Map.of("organization_key", organization.getOrganizationKey())
+        );
+
+        LegalPersonCollaboratorDTO owner;
+        try {
+            owner = onboardingGateway.listLegalPersonCollaborators(
+                            new ListLegalPersonCollaboratorsInputDTO(organization.getLegalPersonKey(), "OWNER", 1))
+                    .legalPersonCollaborators()
+                    .get(0);
+        } catch (Exception ex) {
+            logger.error(
+                    "OrganizationService.notifyOwner - Owner retrieval failed {}",
+                    Map.of("organization_key", organization.getOrganizationKey()),
+                    ex
+            );
+            return;
+        }
+
+        try {
+            logger.info(
+                    "OrganizationService.notifyOwner - Publishing the notification event {}",
+                    Map.of("organization_key", organization.getOrganizationKey(), "event_type", eventType.name())
+            );
+            Map<String, Object> variables = new HashMap<>();
+            variables.put("recipient_name", owner.name());
+            variables.put("legal_name", organization.getName());
+            if (rejectionReason != null) {
+                variables.put("rejection_reason_description", rejectionReason.getDescription());
+            }
+            var input = new CreateNotificationEventInputDTO(
+                    UUID.randomUUID().toString(),
+                    eventType,
+                    owner.personKey(),
+                    organization.getOrganizationKey(),
+                    owner.name(),
+                    owner.email(),
+                    variables
+            );
+            notificationGateway.createNotificationEvent(input);
+        } catch (Exception ex) {
+            logger.error(
+                    "OrganizationService.notifyOwner - Notification publication failed {}",
+                    Map.of("organization_key", organization.getOrganizationKey()),
+                    ex
+            );
+        }
     }
 
     public Organization createOrganization(CreateOrganizationDTO dto) {
@@ -215,6 +278,11 @@ public class OrganizationService {
         organizationRepository.save(organization);
         organizationHistoryRepository.save(OrganizationHistory.fromOrganization(organization, oldStatus));
         unitOfWork.commit();
+
+        var eventType = dto.organizationStatus() == OrganizationStatusEnum.APPROVED
+                ? NotificationEventTypeEnum.ORGANIZER_APPROVED
+                : NotificationEventTypeEnum.ORGANIZER_REJECTED;
+        notifyOwner(organization, eventType, rejectionReason);
 
         logger.info("OrganizationService.updateOrganization - Successfully finished");
         return organization;

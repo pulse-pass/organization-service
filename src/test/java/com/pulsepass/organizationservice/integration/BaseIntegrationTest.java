@@ -1,5 +1,6 @@
 package com.pulsepass.organizationservice.integration;
 
+import com.pulsepass.organizationservice.common.KafkaTools;
 import com.pulsepass.organizationservice.common.MockTools;
 import io.restassured.RestAssured;
 import org.junit.jupiter.api.BeforeAll;
@@ -23,6 +24,10 @@ public abstract class BaseIntegrationTest {
         MockTools.configure(
                 env("API_BASE_URL", "http://localhost"),
                 Integer.parseInt(env("MOCKSERVER_PORT", "1082"))
+        );
+        KafkaTools.configure(
+                env("KAFKA_BOOTSTRAP_SERVERS", "localhost:9096"),
+                env("KAFKA_CONTAINER_NAME", "organization-service-test-kafka")
         );
     }
 }

@@ -45,11 +45,13 @@ else
     export PUBLISHED_API_PORT="${DEVELOPMENT_API_PORT:-8092}"
     export MYSQL_HOST="$SHARED_MYSQL"
 
-    HEALTH="$(docker inspect -f '{{.State.Health.Status}}' "$SHARED_MYSQL" 2>/dev/null || true)"
-    if [ "$HEALTH" != "healthy" ]; then
-        echo "The shared MySQL container '$SHARED_MYSQL' is not running or not healthy. Start the pulse-pass-infrastructure first (infrastructure-start.sh in that repository)." >&2
-        exit 1
-    fi
+    for shared in pulse-pass-mysql pulse-pass-kafka; do
+        HEALTH="$(docker inspect -f '{{.State.Health.Status}}' "$shared" 2>/dev/null || true)"
+        if [ "$HEALTH" != "healthy" ]; then
+            echo "The shared container '$shared' is not running or not healthy. Start the pulse-pass-infrastructure first (infrastructure-start.sh in that repository)." >&2
+            exit 1
+        fi
+    done
 
     ./service-stop.sh development
 

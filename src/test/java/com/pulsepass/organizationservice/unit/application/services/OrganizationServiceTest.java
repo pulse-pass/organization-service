@@ -29,12 +29,18 @@ import com.pulsepass.organizationservice.domain.exceptions.OrganizationNotFoundE
 import com.pulsepass.organizationservice.domain.exceptions.OrganizationStatusNotAllowedException;
 import com.pulsepass.organizationservice.domain.exceptions.PaymentAccountCreationException;
 import com.pulsepass.organizationservice.domain.exceptions.PersonRetrievalException;
+import com.pulsepass.organizationservice.domain.gateways.notification.NotificationGateway;
+import com.pulsepass.organizationservice.domain.gateways.notification.dtos.CreateNotificationEventInputDTO;
+import com.pulsepass.organizationservice.domain.gateways.notification.dtos.NotificationEventTypeEnum;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.OnboardingGateway;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.DeleteLegalPersonCollaboratorsInputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.GetPersonInputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.GetPersonOutputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.LegalPersonAddressDTO;
+import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.LegalPersonCollaboratorDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.LegalPersonDTO;
+import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.ListLegalPersonCollaboratorsInputDTO;
+import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.ListLegalPersonCollaboratorsOutputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.PersonPhoneNumberDTO;
 import com.pulsepass.organizationservice.domain.gateways.paymentprovider.PaymentProviderGateway;
 import com.pulsepass.organizationservice.domain.gateways.paymentprovider.dtos.CreatePaymentAccountInputDTO;
@@ -45,6 +51,7 @@ import com.pulsepass.organizationservice.domain.repositories.OrganizationReposit
 import com.pulsepass.organizationservice.domain.repositories.OrganizationStatusRepository;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +92,9 @@ class OrganizationServiceTest {
     private PaymentProviderGateway paymentProviderGateway;
 
     @Mock
+    private NotificationGateway notificationGateway;
+
+    @Mock
     private SecretCipher secretCipher;
 
     private OrganizationService service;
@@ -95,7 +105,8 @@ class OrganizationServiceTest {
     void setUp() {
         service = new OrganizationService(
                 unitOfWork, organizationRepository, organizationStatusRepository, organizationHistoryRepository,
-                organizationRejectionReasonRepository, onboardingGateway, paymentProviderGateway, secretCipher);
+                organizationRejectionReasonRepository, onboardingGateway, paymentProviderGateway, notificationGateway,
+                secretCipher);
         pendingStatus = new OrganizationStatus(1L, "PENDING", null);
         dto = new CreateOrganizationDTO(LEGAL_PERSON_KEY, DOCUMENT_NUMBER, NAME);
     }
@@ -292,6 +303,140 @@ class OrganizationServiceTest {
                 .thenReturn(personOutput());
     }
 
+    private void stubOwner() {
+        when(onboardingGateway.listLegalPersonCollaborators(
+                new ListLegalPersonCollaboratorsInputDTO(LEGAL_PERSON_KEY, "OWNER", 1)))
+                .thenReturn(new ListLegalPersonCollaboratorsOutputDTO(List.of(
+                        new LegalPersonCollaboratorDTO("owner-person-key", "Maria Silva", "maria@acme.com"))));
+    }
+
+    private void stubApprovalFlow() {
+        stubOrganization("PENDING");
+        stubStatus("APPROVED");
+        stubStatus("ERROR");
+        stubPerson();
+        when(paymentProviderGateway.createPaymentAccount(any()))
+                .thenReturn(new CreatePaymentAccountOutputDTO("account-key", "wallet-key", "plain-api-key"));
+        when(secretCipher.encrypt("plain-api-key")).thenReturn("encrypted-api-key");
+        when(organizationRepository.save(any(Organization.class))).thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    private void stubRejectionFlow() {
+        stubStatus("ERROR");
+        stubOrganization("PENDING");
+        stubStatus("REJECTED");
+        stubRejectionReason();
+        when(organizationRepository.save(any(Organization.class))).thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    @Test
+    void updateOrganization_approve_publishesApprovedNotificationAfterCommit() {
+        stubApprovalFlow();
+        stubOwner();
+
+        service.updateOrganization("org-key", new UpdateOrganizationDTO(OrganizationStatusEnum.APPROVED, null));
+
+        ArgumentCaptor<CreateNotificationEventInputDTO> captor =
+                ArgumentCaptor.forClass(CreateNotificationEventInputDTO.class);
+        var order = inOrder(unitOfWork, notificationGateway);
+        order.verify(unitOfWork).commit();
+        order.verify(notificationGateway).createNotificationEvent(captor.capture());
+        var input = captor.getValue();
+        assertThat(input.notificationEventKey()).isNotBlank();
+        assertThat(input.notificationEventType()).isEqualTo(NotificationEventTypeEnum.ORGANIZER_APPROVED);
+        assertThat(input.personKey()).isEqualTo("owner-person-key");
+        assertThat(input.originKey()).isEqualTo("org-key");
+        assertThat(input.receiverName()).isEqualTo("Maria Silva");
+        assertThat(input.receiverEmail()).isEqualTo("maria@acme.com");
+        assertThat(input.emailVariables()).isEqualTo(Map.of(
+                "recipient_name", "Maria Silva",
+                "legal_name", NAME));
+    }
+
+    @Test
+    void updateOrganization_reject_publishesRejectedNotificationWithReasonDescription() {
+        stubRejectionFlow();
+        stubOwner();
+
+        service.updateOrganization("org-key", new UpdateOrganizationDTO(
+                OrganizationStatusEnum.REJECTED, OrganizationRejectionReasonEnum.INACTIVE_DOCUMENT));
+
+        ArgumentCaptor<CreateNotificationEventInputDTO> captor =
+                ArgumentCaptor.forClass(CreateNotificationEventInputDTO.class);
+        var order = inOrder(unitOfWork, notificationGateway);
+        order.verify(unitOfWork).commit();
+        order.verify(notificationGateway).createNotificationEvent(captor.capture());
+        var input = captor.getValue();
+        assertThat(input.notificationEventKey()).isNotBlank();
+        assertThat(input.notificationEventType()).isEqualTo(NotificationEventTypeEnum.ORGANIZER_REJECTED);
+        assertThat(input.personKey()).isEqualTo("owner-person-key");
+        assertThat(input.originKey()).isEqualTo("org-key");
+        assertThat(input.receiverName()).isEqualTo("Maria Silva");
+        assertThat(input.receiverEmail()).isEqualTo("maria@acme.com");
+        assertThat(input.emailVariables()).isEqualTo(Map.of(
+                "recipient_name", "Maria Silva",
+                "legal_name", NAME,
+                "rejection_reason_description", "Inactive CNPJ"));
+    }
+
+    @Test
+    void updateOrganization_ownerRetrievalFails_keepsNewStatusAndDoesNotPublish() {
+        stubApprovalFlow();
+        when(onboardingGateway.listLegalPersonCollaborators(any())).thenThrow(new RuntimeException("onboarding down"));
+
+        Organization result = service.updateOrganization(
+                "org-key", new UpdateOrganizationDTO(OrganizationStatusEnum.APPROVED, null));
+
+        assertThat(result.getOrganizationStatus().getEnumerator()).isEqualTo("APPROVED");
+        verify(unitOfWork).commit();
+        verifyNoInteractions(notificationGateway);
+    }
+
+    @Test
+    void updateOrganization_ownerListEmpty_keepsNewStatusAndDoesNotPublish() {
+        stubApprovalFlow();
+        when(onboardingGateway.listLegalPersonCollaborators(any()))
+                .thenReturn(new ListLegalPersonCollaboratorsOutputDTO(List.of()));
+
+        Organization result = service.updateOrganization(
+                "org-key", new UpdateOrganizationDTO(OrganizationStatusEnum.APPROVED, null));
+
+        assertThat(result.getOrganizationStatus().getEnumerator()).isEqualTo("APPROVED");
+        verifyNoInteractions(notificationGateway);
+    }
+
+    @Test
+    void updateOrganization_publicationFails_keepsNewStatusAndReturnsOrganization() {
+        stubApprovalFlow();
+        stubOwner();
+        doThrow(new RuntimeException("kafka down")).when(notificationGateway)
+                .createNotificationEvent(any(CreateNotificationEventInputDTO.class));
+
+        Organization result = service.updateOrganization(
+                "org-key", new UpdateOrganizationDTO(OrganizationStatusEnum.APPROVED, null));
+
+        assertThat(result.getOrganizationStatus().getEnumerator()).isEqualTo("APPROVED");
+        verify(unitOfWork).commit();
+        verify(notificationGateway).createNotificationEvent(any(CreateNotificationEventInputDTO.class));
+    }
+
+    @Test
+    void updateOrganization_paymentAccountFails_doesNotNotifyOwner() {
+        stubOrganization("PENDING");
+        stubStatus("APPROVED");
+        stubStatus("ERROR");
+        stubPerson();
+        when(paymentProviderGateway.createPaymentAccount(any())).thenThrow(new RuntimeException("asaas down"));
+        when(organizationRepository.save(any(Organization.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThatThrownBy(() -> service.updateOrganization(
+                "org-key", new UpdateOrganizationDTO(OrganizationStatusEnum.APPROVED, null)))
+                .isInstanceOf(PaymentAccountCreationException.class);
+
+        verify(onboardingGateway, never()).listLegalPersonCollaborators(any());
+        verifyNoInteractions(notificationGateway);
+    }
+
     @Test
     void updateOrganization_approve_savesApprovedOrganizationWithExternalIdentifiersAndNullReason() {
         stubOrganization("PENDING");
@@ -446,18 +591,17 @@ class OrganizationServiceTest {
 
     @Test
     void updateOrganization_rejectWithReason_savesRejectedOrganizationWithReason() {
-        stubStatus("ERROR");
-        stubOrganization("PENDING");
-        stubStatus("REJECTED");
-        stubRejectionReason();
-        when(organizationRepository.save(any(Organization.class))).thenAnswer(inv -> inv.getArgument(0));
+        stubRejectionFlow();
+        stubOwner();
 
         Organization result = service.updateOrganization("org-key", new UpdateOrganizationDTO(
                 OrganizationStatusEnum.REJECTED, OrganizationRejectionReasonEnum.INACTIVE_DOCUMENT));
 
         assertThat(result.getOrganizationStatus().getEnumerator()).isEqualTo("REJECTED");
         assertThat(result.getOrganizationRejectionReason().getEnumerator()).isEqualTo("INACTIVE_DOCUMENT");
-        verifyNoInteractions(onboardingGateway, paymentProviderGateway, secretCipher);
+        verifyNoInteractions(paymentProviderGateway, secretCipher);
+        verify(onboardingGateway, never()).getPerson(any());
+        verify(notificationGateway).createNotificationEvent(any(CreateNotificationEventInputDTO.class));
     }
 
     @Test
@@ -619,6 +763,18 @@ class OrganizationServiceTest {
         order.verify(unitOfWork).commit();
         order.verify(onboardingGateway).deleteLegalPersonCollaborators(
                 new DeleteLegalPersonCollaboratorsInputDTO(LEGAL_PERSON_KEY));
+    }
+
+    @Test
+    void deleteOrganization_approved_doesNotPublishNotification() {
+        stubOrganization("APPROVED");
+        stubStatus("DELETED");
+        when(organizationRepository.save(any(Organization.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service.deleteOrganization("org-key");
+
+        verifyNoInteractions(notificationGateway);
+        verify(onboardingGateway, never()).listLegalPersonCollaborators(any());
     }
 
     @Test

@@ -23,6 +23,34 @@ services:
     networks:
       - pulse-pass
 
+  kafka:
+    image: apache/kafka:3.9.1
+    profiles: [test]
+    container_name: ${SERVICE_PREFIX:-organization-service-test}-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:${KAFKA_PORT},CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://${SERVICE_PREFIX:-organization-service-test}-kafka:9092,EXTERNAL://localhost:${KAFKA_PORT}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    ports:
+      - "127.0.0.1:${KAFKA_PORT}:${KAFKA_PORT}"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+    networks:
+      - pulse-pass
+
   mockserver:
     image: mockserver/mockserver:5.15.0
     profiles: [test]
@@ -43,12 +71,16 @@ services:
       MYSQL_PORT: 3306
       ASAAS_URL: ${ASAAS_URL:-${ASAAS_TEST_URL}}
       ONBOARDING_URL: ${ONBOARDING_URL:-${ONBOARDING_TEST_URL}}
+      KAFKA_URL: ${KAFKA_URL:-${KAFKA_TEST_URL}}
     ports:
       - "${PUBLISHED_API_PORT:-8082}:8080"
     cap_add:
       - SYS_TIME
     depends_on:
       mysql:
+        condition: service_healthy
+        required: false
+      kafka:
         condition: service_healthy
         required: false
     healthcheck:

@@ -4,6 +4,7 @@ import static io.restassured.RestAssured.given;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.pulsepass.organizationservice.common.CnpjGenerator;
+import com.pulsepass.organizationservice.common.KafkaTools;
 import com.pulsepass.organizationservice.common.MockTools;
 import com.pulsepass.organizationservice.common.SetupTools;
 import io.restassured.response.Response;
@@ -38,6 +39,7 @@ class TestDeleteInternalOrganization extends BaseIntegrationTest {
                     .extract().response();
         var revocationRequests = MockTools.retrieveRequests(
                 "DELETE", "/onboarding/internal/legal_persons/" + legalPersonKey + "/collaborators");
+        var messages = KafkaTools.retrieveMessages("notification_event", "event_data.origin_key", organizationKey);
         Response listResponse = given()
                     .header(INTERNAL_TOKEN_HEADER, internalToken)
                     .queryParam("name", prefix)
@@ -49,6 +51,8 @@ class TestDeleteInternalOrganization extends BaseIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(204);
         assertThat(response.body().asString()).isEmpty();
         assertThat(revocationRequests).hasSize(1);
+        assertThat(messages).hasSize(1);
+        assertThat(messages.get(0).getString("event_data.notification_event_type")).isEqualTo("ORGANIZER_APPROVED");
         assertThat(listResponse.statusCode()).isEqualTo(200);
         assertThat(listResponse.jsonPath().getList("data")).hasSize(1);
         assertThat(listResponse.jsonPath().getString("data[0].organization_key")).isEqualTo(organizationKey);

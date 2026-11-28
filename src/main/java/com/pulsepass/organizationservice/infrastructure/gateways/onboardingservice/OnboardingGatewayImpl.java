@@ -1,15 +1,20 @@
 package com.pulsepass.organizationservice.infrastructure.gateways.onboardingservice;
 
 import com.pulsepass.organizationservice.domain.exceptions.AccessRevocationException;
+import com.pulsepass.organizationservice.domain.exceptions.OwnerRetrievalException;
 import com.pulsepass.organizationservice.domain.exceptions.PersonRetrievalException;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.OnboardingGateway;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.DeleteLegalPersonCollaboratorsInputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.GetPersonInputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.GetPersonOutputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.LegalPersonAddressDTO;
+import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.LegalPersonCollaboratorDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.LegalPersonDTO;
+import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.ListLegalPersonCollaboratorsInputDTO;
+import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.ListLegalPersonCollaboratorsOutputDTO;
 import com.pulsepass.organizationservice.domain.gateways.onboarding.dtos.PersonPhoneNumberDTO;
 import com.pulsepass.organizationservice.infrastructure.gateways.onboardingservice.dtos.OnboardingServiceGetPersonResponse;
+import com.pulsepass.organizationservice.infrastructure.gateways.onboardingservice.dtos.OnboardingServiceListLegalPersonCollaboratorsResponse;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -101,6 +106,62 @@ public class OnboardingGatewayImpl implements OnboardingGateway {
                         )
                 )
         );
+    }
+
+    @Override
+    public ListLegalPersonCollaboratorsOutputDTO listLegalPersonCollaborators(
+            ListLegalPersonCollaboratorsInputDTO input) {
+        logger.info(
+                "OnboardingGatewayImpl.listLegalPersonCollaborators - Fetching collaborators {}",
+                Map.of(
+                        "legal_person_key", input.legalPersonKey(),
+                        "collaborator_role", input.collaboratorRole(),
+                        "page_size", input.pageSize()
+                )
+        );
+
+        ResponseEntity<OnboardingServiceListLegalPersonCollaboratorsResponse> response;
+        try {
+            response = restClient.get()
+                    .uri("/onboarding/internal/legal_persons/{legal_person_key}/collaborators"
+                                    + "?collaborator_role={collaborator_role}&page_size={page_size}",
+                            input.legalPersonKey(), input.collaboratorRole(), input.pageSize())
+                    .header("internal-token", this.internalToken)
+                    .retrieve()
+                    .toEntity(OnboardingServiceListLegalPersonCollaboratorsResponse.class);
+        } catch (RestClientException ex) {
+            logger.error(
+                    "OnboardingGatewayImpl.listLegalPersonCollaborators - Request failed {}",
+                    Map.of("legal_person_key", input.legalPersonKey()),
+                    ex
+            );
+            throw new OwnerRetrievalException();
+        }
+
+        if (response.getStatusCode() != HttpStatus.OK) {
+            logger.error(
+                    "OnboardingGatewayImpl.listLegalPersonCollaborators - Unexpected status {}",
+                    Map.of("legal_person_key", input.legalPersonKey(), "status", response.getStatusCode().value())
+            );
+            throw new OwnerRetrievalException();
+        }
+        var body = response.getBody();
+        if (body == null) {
+            logger.error(
+                    "OnboardingGatewayImpl.listLegalPersonCollaborators - Response without body {}",
+                    Map.of("legal_person_key", input.legalPersonKey())
+            );
+            throw new OwnerRetrievalException();
+        }
+
+        var legalPersonCollaborators = body.data().stream()
+                .map(collaborator -> new LegalPersonCollaboratorDTO(
+                        collaborator.naturalPerson().person().personKey(),
+                        collaborator.naturalPerson().person().name(),
+                        collaborator.naturalPerson().email()
+                ))
+                .toList();
+        return new ListLegalPersonCollaboratorsOutputDTO(legalPersonCollaborators);
     }
 
     @Override

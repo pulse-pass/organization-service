@@ -32,6 +32,11 @@ public class OrganizationRepositoryImpl implements OrganizationRepository {
     }
 
     @Override
+    public Optional<Organization> findByOrganizationKey(String organizationKey) {
+        return jpaRepository.findByOrganizationKey(organizationKey).map(OrganizationEntity::toDomain);
+    }
+
+    @Override
     public Optional<Organization> findByLegalPersonKey(String legalPersonKey) {
         return jpaRepository.findByLegalPersonKey(legalPersonKey).map(OrganizationEntity::toDomain);
     }

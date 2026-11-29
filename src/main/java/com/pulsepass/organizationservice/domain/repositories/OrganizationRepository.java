@@ -11,6 +11,8 @@ public interface OrganizationRepository {
 
     Optional<Organization> findForUpdateByOrganizationKey(String organizationKey);
 
+    Optional<Organization> findByOrganizationKey(String organizationKey);
+
     Optional<Organization> findByLegalPersonKey(String legalPersonKey);
 
     Optional<Organization> findByDocumentNumber(String documentNumber);

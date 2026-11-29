@@ -72,6 +72,22 @@ class OrganizationRepositoryImplTest {
     }
 
     @Test
+    void findByOrganizationKey_existing_returnsMappedDomain() {
+        when(jpaRepository.findByOrganizationKey("org"))
+                .thenReturn(Optional.of(OrganizationEntity.fromDomain(organization)));
+
+        assertThat(repository.findByOrganizationKey("org")).get()
+                .extracting(Organization::getOrganizationKey).isEqualTo("org");
+    }
+
+    @Test
+    void findByOrganizationKey_missing_returnsEmpty() {
+        when(jpaRepository.findByOrganizationKey("x")).thenReturn(Optional.empty());
+
+        assertThat(repository.findByOrganizationKey("x")).isEmpty();
+    }
+
+    @Test
     void findByLegalPersonKey_existing_returnsMappedDomain() {
         when(jpaRepository.findByLegalPersonKey("legal"))
                 .thenReturn(Optional.of(OrganizationEntity.fromDomain(organization)));

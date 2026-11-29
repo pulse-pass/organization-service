@@ -873,4 +873,23 @@ class OrganizationServiceTest {
 
         assertThat(service.listInternalOrganizations(null, null, null, 1, 30)).isEmpty();
     }
+
+    @Test
+    void getInternalOrganization_existingKey_returnsOrganization() {
+        Organization organization = new Organization("org", LEGAL_PERSON_KEY, DOCUMENT_NUMBER, NAME, pendingStatus);
+        when(organizationRepository.findByOrganizationKey("org")).thenReturn(Optional.of(organization));
+
+        Organization result = service.getInternalOrganization("org");
+
+        assertThat(result).isSameAs(organization);
+        verifyNoInteractions(unitOfWork);
+    }
+
+    @Test
+    void getInternalOrganization_unknownKey_throwsNotFound() {
+        when(organizationRepository.findByOrganizationKey("org")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getInternalOrganization("org"))
+                .isInstanceOf(OrganizationNotFoundException.class);
+    }
 }

@@ -1,6 +1,7 @@
 package com.pulsepass.organizationservice.api.controllers;
 
 import com.pulsepass.organizationservice.api.responses.CreateInternalOrganizationResponse;
+import com.pulsepass.organizationservice.api.responses.GetInternalOrganizationResponse;
 import com.pulsepass.organizationservice.api.responses.ListInternalOrganizationsResponse;
 import com.pulsepass.organizationservice.api.responses.ListOrganizationsResponse;
 import com.pulsepass.organizationservice.api.responses.UpdateInternalOrganizationResponse;
@@ -71,6 +72,17 @@ public class OrganizationController {
         internalRequestValidator.validateInternalTokenOrAdmin(internalToken, selectedUserRoles);
         organizationService.deleteOrganization(organizationKey);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/organization/internal/organizations/{organization_key}")
+    public ResponseEntity<GetInternalOrganizationResponse> getInternalOrganization(
+            @RequestHeader(value = "internal-token", required = false) String internalToken,
+            @RequestHeader(value = "selected-user-roles", required = false) String selectedUserRoles,
+            @PathVariable("organization_key") String organizationKey
+    ) {
+        internalRequestValidator.validateInternalTokenOrAdmin(internalToken, selectedUserRoles);
+        var organization = organizationService.getInternalOrganization(organizationKey);
+        return ResponseEntity.ok(GetInternalOrganizationResponse.fromEntity(organization));
     }
 
     @GetMapping("/organization/organizations")

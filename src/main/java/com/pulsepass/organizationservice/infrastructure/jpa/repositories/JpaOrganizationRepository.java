@@ -13,6 +13,8 @@ public interface JpaOrganizationRepository extends JpaRepository<OrganizationEnt
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<OrganizationEntity> findForUpdateByOrganizationKey(String organizationKey);
 
+    Optional<OrganizationEntity> findByOrganizationKey(String organizationKey);
+
     Optional<OrganizationEntity> findByLegalPersonKey(String legalPersonKey);
 
     Optional<OrganizationEntity> findByDocumentNumber(String documentNumber);

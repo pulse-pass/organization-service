@@ -471,6 +471,49 @@ class OrganizationControllerTest {
     }
 
     @Test
+    void getInternalOrganization_internalToken_returns200WithFiveFields() throws Exception {
+        when(organizationService.getInternalOrganization(ORGANIZATION_KEY)).thenReturn(pendingOrganization());
+
+        mockMvc.perform(get(ITEM_URL).header("internal-token", TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$.organization_key").value(ORGANIZATION_KEY))
+                .andExpect(jsonPath("$.legal_person_key").value(LEGAL_PERSON_KEY))
+                .andExpect(jsonPath("$.document_number").value(DOCUMENT_NUMBER))
+                .andExpect(jsonPath("$.name").value("Acme Events"))
+                .andExpect(jsonPath("$.organization_status").value("PENDING"));
+    }
+
+    @Test
+    void getInternalOrganization_adminRoleWithoutToken_returns200() throws Exception {
+        when(organizationService.getInternalOrganization(ORGANIZATION_KEY)).thenReturn(pendingOrganization());
+
+        mockMvc.perform(get(ITEM_URL).header("selected-user-roles", "admin"))
+                .andExpect(status().isOk());
+
+        verify(internalRequestValidator).validateInternalTokenOrAdmin(null, "admin");
+    }
+
+    @Test
+    void getInternalOrganization_missingToken_returns401() throws Exception {
+        mockMvc.perform(get(ITEM_URL))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("GEN00401"));
+
+        verifyNoInteractions(organizationService);
+    }
+
+    @Test
+    void getInternalOrganization_serviceThrowsNotFound_returns404() throws Exception {
+        when(organizationService.getInternalOrganization(ORGANIZATION_KEY))
+                .thenThrow(new OrganizationNotFoundException());
+
+        mockMvc.perform(get(ITEM_URL).header("internal-token", TOKEN))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORG00002"));
+    }
+
+    @Test
     void listOrganizations_pendingOrganization_returns200WithItemAndPagination() throws Exception {
         Organization organization = pendingOrganization();
         organization.setCreatedAt(LocalDateTime.of(2026, 10, 9, 14, 12));

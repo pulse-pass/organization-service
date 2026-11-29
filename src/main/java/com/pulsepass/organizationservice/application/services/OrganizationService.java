@@ -328,6 +328,15 @@ public class OrganizationService {
         logger.info("OrganizationService.deleteOrganization - Successfully finished");
     }
 
+    public Organization getInternalOrganization(String organizationKey) {
+        logger.info("OrganizationService.getInternalOrganization - Starting");
+        var organization = organizationRepository
+                .findByOrganizationKey(organizationKey)
+                .orElseThrow(OrganizationNotFoundException::new);
+        logger.info("OrganizationService.getInternalOrganization - Successfully finished");
+        return organization;
+    }
+
     public List<Organization> listOrganizations(String legalPersonKey, int page, int pageSize) {
         logger.info("OrganizationService.listOrganizations - Starting");
         var organizations = organizationRepository.findAll(legalPersonKey, null, null, null, page, pageSize);
